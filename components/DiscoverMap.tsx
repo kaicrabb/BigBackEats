@@ -11,6 +11,7 @@ import { formatBigBackScore } from "@/lib/scoring";
 
 const DARK_MAP_STYLE =
   "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+const MAX_MAP_MARKERS = 150;
 
 interface DiscoverMapProps {
   restaurants: readonly Restaurant[];
@@ -44,9 +45,14 @@ export function DiscoverMap({
     [restaurants]
   );
 
+  const displayedRestaurants = useMemo(
+    () => mappableRestaurants.slice(0, MAX_MAP_MARKERS),
+    [mappableRestaurants]
+  );
+
   const selectedRestaurant = useMemo(
-    () => mappableRestaurants.find((r) => r.id === selectedId) ?? null,
-    [mappableRestaurants, selectedId]
+    () => displayedRestaurants.find((r) => r.id === selectedId) ?? null,
+    [displayedRestaurants, selectedId]
   );
 
   useEffect(() => {
@@ -79,26 +85,31 @@ export function DiscoverMap({
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
-    if (mappableRestaurants.length === 0) return;
+    if (displayedRestaurants.length === 0) return;
 
     const bounds = new maplibregl.LngLatBounds();
 
-    for (const restaurant of mappableRestaurants) {
+    for (const restaurant of displayedRestaurants) {
       const lng = restaurant.lng as number;
       const lat = restaurant.lat as number;
       bounds.extend([lng, lat]);
 
       const el = document.createElement("button");
       el.type = "button";
+      const hasScore = restaurant.score !== null;
       el.setAttribute(
         "aria-label",
-        `${restaurant.name}, BigBack Score ${formatBigBackScore(restaurant.score)} out of 10`
+        hasScore
+          ? `${restaurant.name}, BigBack Score ${formatBigBackScore(restaurant.score)} out of 10`
+          : `${restaurant.name}, unrated`
       );
       const isSelected = restaurant.id === selectedId;
       el.className = isSelected
         ? "cursor-pointer rounded-full border-2 border-white bg-[#FFC629] px-3 py-1.5 text-xs font-black text-black shadow-xl scale-110 transition"
-        : "cursor-pointer rounded-full border-2 border-[#FFC629] bg-[#111111] px-2.5 py-1 text-xs font-black text-[#FFC629] shadow-lg transition hover:scale-110 hover:bg-[#FFC629] hover:text-black";
-      el.textContent = formatBigBackScore(restaurant.score);
+        : hasScore
+          ? "cursor-pointer rounded-full border-2 border-[#FFC629] bg-[#111111] px-2.5 py-1 text-xs font-black text-[#FFC629] shadow-lg transition hover:scale-110 hover:bg-[#FFC629] hover:text-black"
+          : "cursor-pointer rounded-full border border-white/40 bg-[#111111]/90 px-2 py-0.5 text-[10px] font-black text-white/80 shadow transition hover:scale-110 hover:border-[#FFC629] hover:text-[#FFC629]";
+      el.textContent = hasScore ? formatBigBackScore(restaurant.score) : "•";
 
       el.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -112,10 +123,10 @@ export function DiscoverMap({
       markersRef.current.push(marker);
     }
 
-    if (mappableRestaurants.length > 1 && !selectedId) {
+    if (displayedRestaurants.length > 1 && !selectedId) {
       map.fitBounds(bounds, { padding: 64, maxZoom: 13.5, duration: 500 });
     }
-  }, [mappableRestaurants, selectedId]);
+  }, [displayedRestaurants, selectedId]);
 
   return (
     <div className="relative mt-7 overflow-hidden rounded-2xl border border-white/10 bg-[#191919]">
@@ -127,8 +138,10 @@ export function DiscoverMap({
 
       {/* Top Left Count Pill */}
       <div className="pointer-events-none absolute left-4 top-4 rounded-full border border-white/15 bg-black/80 px-4 py-2 text-xs font-black tracking-wider text-white backdrop-blur-sm">
-        <span className="text-[#FFC629]">{mappableRestaurants.length}</span>{" "}
-        MAPPED SPOTS
+        <span className="text-[#FFC629]">{displayedRestaurants.length}</span>
+        {mappableRestaurants.length > MAX_MAP_MARKERS
+          ? ` OF ${mappableRestaurants.length} MAPPED SPOTS (FILTER TO NARROW)`
+          : " MAPPED SPOTS"}
       </div>
 
       {/* Selected Restaurant Preview Card */}

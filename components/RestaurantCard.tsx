@@ -37,9 +37,11 @@ export function RestaurantCard({
           />
         </Link>
 
-        <span className="pointer-events-none absolute left-4 top-4 rounded-full bg-[#FFC629] px-3 py-2 text-xs font-black text-black">
-          {restaurant.tag}
-        </span>
+        {restaurant.tag && (
+          <span className="pointer-events-none absolute left-4 top-4 rounded-full bg-[#FFC629] px-3 py-2 text-xs font-black text-black">
+            {restaurant.tag}
+          </span>
+        )}
 
         <button
           type="button"
@@ -81,9 +83,15 @@ export function RestaurantCard({
 
         <div className="mt-5 flex items-center justify-between">
           <span className="text-sm text-[#A1A1AA]">BIGBACK SCORE</span>
-          <span className="text-2xl font-black tabular-nums text-[#FFC629]">
-            {formatBigBackScore(restaurant.score)}/10
-          </span>
+          {restaurant.score !== null ? (
+            <span className="text-2xl font-black tabular-nums text-[#FFC629]">
+              {formatBigBackScore(restaurant.score)}/10
+            </span>
+          ) : (
+            <span className="rounded-full border border-white/15 bg-[#111111] px-3 py-1 text-[11px] font-black tracking-wider text-[#A1A1AA]">
+              UNRATED
+            </span>
+          )}
         </div>
 
         <div className="mt-6 flex gap-2 pt-2">

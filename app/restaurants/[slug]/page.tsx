@@ -10,7 +10,7 @@ import { ShareButton } from "@/components/ShareButton";
 import { formatBigBackScore, getBigBackTier } from "@/lib/scoring";
 import {
   getAllPublishedRestaurantSlugs,
-  getPublishedRestaurantsByCity,
+  getFeaturedRestaurantsByCity,
   getRestaurantBySlug,
 } from "@/lib/supabase/restaurants";
 import { getVideosForRestaurant } from "@/lib/supabase/videos";
@@ -37,9 +37,14 @@ export async function generateMetadata({
     };
   }
 
-  const scoreText = formatBigBackScore(restaurant.score);
-  const title = `${restaurant.name} (${scoreText}/10)`;
-  const description = `${restaurant.name} in ${restaurant.location} — BigBack Score ${scoreText}/10. ${restaurant.description}`;
+  const scoreText =
+    restaurant.score !== null ? formatBigBackScore(restaurant.score) : null;
+  const title = scoreText
+    ? `${restaurant.name} (${scoreText}/10)`
+    : restaurant.name;
+  const description = scoreText
+    ? `${restaurant.name} in ${restaurant.location} — BigBack Score ${scoreText}/10. ${restaurant.description}`
+    : `${restaurant.name} in ${restaurant.location} on KaiBigBackEats. ${restaurant.description}`;
 
   return {
     title,
@@ -69,15 +74,16 @@ export default async function RestaurantProfilePage({
 
   const citySlug = restaurant.citySlug ?? "omaha";
   const [{ restaurants: cityRestaurants }, linkedVideos] = await Promise.all([
-    getPublishedRestaurantsByCity(citySlug),
+    getFeaturedRestaurantsByCity(citySlug, 6),
     getVideosForRestaurant(restaurant.slug),
   ]);
   const relatedRestaurants = cityRestaurants
     .filter((item) => item.slug !== restaurant.slug)
     .slice(0, 3);
 
-  const primaryScore = restaurant.kaiScore ?? restaurant.communityScore ?? restaurant.score;
-  const tier = getBigBackTier(primaryScore);
+  const primaryScore =
+    restaurant.kaiScore ?? restaurant.communityScore ?? restaurant.score;
+  const tier = primaryScore !== null ? getBigBackTier(primaryScore) : null;
   const directionsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     `${restaurant.name}, ${restaurant.address}`
   )}`;
@@ -106,13 +112,17 @@ export default async function RestaurantProfilePage({
       : {}),
     ...(restaurant.phone ? { telephone: restaurant.phone } : {}),
     ...(restaurant.websiteUrl ? { url: restaurant.websiteUrl } : {}),
-    aggregateRating: {
-      "@type": "AggregateRating",
-      ratingValue: formatBigBackScore(primaryScore),
-      bestRating: "10",
-      worstRating: "1",
-      ratingCount: Math.max(1, restaurant.reviewCount ?? 1),
-    },
+    ...(primaryScore !== null
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: formatBigBackScore(primaryScore),
+            bestRating: "10",
+            worstRating: "1",
+            ratingCount: Math.max(1, restaurant.reviewCount ?? 1),
+          },
+        }
+      : {}),
   };
 
   return (
@@ -155,15 +165,19 @@ export default async function RestaurantProfilePage({
 
             <div className="mt-10 max-w-3xl">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="rounded-full bg-[#FFC629] px-3.5 py-1.5 text-xs font-black text-black">
-                  {restaurant.tag}
-                </span>
+                {restaurant.tag && (
+                  <span className="rounded-full bg-[#FFC629] px-3.5 py-1.5 text-xs font-black text-black">
+                    {restaurant.tag}
+                  </span>
+                )}
                 <span className="rounded-full border border-white/20 bg-black/60 px-3.5 py-1.5 text-xs font-bold tracking-wider text-white">
                   {restaurant.category.toUpperCase()} · {restaurant.price}
                 </span>
-                <span className="rounded-full border border-[#FFC629]/40 bg-black/60 px-3.5 py-1.5 text-xs font-black tracking-wider text-[#FFC629]">
-                  {tier.label}
-                </span>
+                {tier && (
+                  <span className="rounded-full border border-[#FFC629]/40 bg-black/60 px-3.5 py-1.5 text-xs font-black tracking-wider text-[#FFC629]">
+                    {tier.label}
+                  </span>
+                )}
               </div>
 
               <h1 className="mt-5 text-4xl font-black leading-none md:text-6xl">
@@ -247,9 +261,11 @@ export default async function RestaurantProfilePage({
                     <span className="text-xs font-black tracking-widest text-[#FFC629]">
                       KAI&apos;S OFFICIAL SCORE
                     </span>
-                    <span className="rounded-full bg-[#FFC629] px-2.5 py-1 text-[10px] font-black text-black">
-                      {tier.label}
-                    </span>
+                    {tier && (
+                      <span className="rounded-full bg-[#FFC629] px-2.5 py-1 text-[10px] font-black text-black">
+                        {tier.label}
+                      </span>
+                    )}
                   </div>
 
                   <p className="mt-4 text-5xl font-black tabular-nums text-[#FFC629]">
@@ -258,7 +274,9 @@ export default async function RestaurantProfilePage({
                   </p>
 
                   <p className="mt-3 text-sm text-[#A1A1AA]">
-                    {restaurant.kaiVerdict ?? tier.description}
+                    {restaurant.kaiVerdict ??
+                      tier?.description ??
+                      "Kai hasn't reviewed this spot yet — drop your BigBacker score below to put it on his radar!"}
                   </p>
                 </div>
 
@@ -495,9 +513,11 @@ export default async function RestaurantProfilePage({
                       sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                       className="object-cover"
                     />
-                    <span className="absolute left-3 top-3 rounded-full bg-[#FFC629] px-3 py-1 text-[11px] font-black text-black">
-                      {spot.tag}
-                    </span>
+                    {spot.tag && (
+                      <span className="absolute left-3 top-3 rounded-full bg-[#FFC629] px-3 py-1 text-[11px] font-black text-black">
+                        {spot.tag}
+                      </span>
+                    )}
                   </div>
                   <div className="p-5">
                     <p className="text-xs font-bold tracking-widest text-[#FFC629]">

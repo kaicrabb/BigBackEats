@@ -5,7 +5,10 @@ export function Footer() {
         KAI<span className="text-[#FFC629]">BIGBACK</span>EATS
       </p>
       <p className="mt-3">FIND IT. EAT IT. RATE IT. SHARE IT.</p>
-      <p className="mt-4">© 2026 KaiBigBackEats. All rights reserved.</p>
+      <p className="mt-3 text-xs text-[#A1A1AA]/80">
+        Map &amp; place data © OpenStreetMap contributors.
+      </p>
+      <p className="mt-3">© 2026 KaiBigBackEats. All rights reserved.</p>
     </footer>
   );
 }

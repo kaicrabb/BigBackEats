@@ -41,6 +41,8 @@ const PRICE_RANK: Record<PriceTier, number> = {
   $$$$: 4,
 };
 
+const PAGE_SIZE = 24;
+
 interface NearbyRpcRow {
   id: string;
   distance_miles: number;
@@ -70,6 +72,7 @@ export function DiscoverDirectory({
   const { savedIds: saved, toggleSaved } = useSavedRestaurants();
 
   const [viewMode, setViewMode] = useState<"grid" | "map">("grid");
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
 
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -92,6 +95,7 @@ export function DiscoverDirectory({
   const neighborhood = searchParams.get("neighborhood") ?? "All";
   const price = (searchParams.get("price") ?? "All") as "All" | PriceTier;
   const minScore = Number(searchParams.get("minScore") ?? "0") || 0;
+  const kaiOnly = searchParams.get("kaiOnly") === "1";
   const sort = (searchParams.get("sort") ?? "score_desc") as SortOption;
 
   const neighborhoods = useMemo(() => {
@@ -106,6 +110,7 @@ export function DiscoverDirectory({
 
   const updateParam = useCallback(
     (key: string, value: string) => {
+      setVisibleCount(PAGE_SIZE);
       const next = new URLSearchParams(searchParams.toString());
       if (!value || value === "All" || value === "0" || value === "score_desc") {
         next.delete(key);
@@ -200,6 +205,7 @@ export function DiscoverDirectory({
   }, [sort, updateParam]);
 
   const resetAllFilters = useCallback(() => {
+    setVisibleCount(PAGE_SIZE);
     setUserCoords(null);
     setDistanceMap(null);
     setLocationError(null);
@@ -211,6 +217,10 @@ export function DiscoverDirectory({
 
     const filtered = restaurants.filter((restaurant) => {
       if (distanceMap !== null && distanceMap[restaurant.id] === undefined) {
+        return false;
+      }
+
+      if (kaiOnly && restaurant.kaiScore === null) {
         return false;
       }
 
@@ -236,7 +246,9 @@ export function DiscoverDirectory({
 
       const matchesPrice = price === "All" || restaurant.price === price;
 
-      const matchesMinScore = restaurant.score >= minScore;
+      const matchesMinScore =
+        minScore === 0 ||
+        (restaurant.score !== null && restaurant.score >= minScore);
 
       return (
         matchesQuery &&
@@ -247,29 +259,36 @@ export function DiscoverDirectory({
       );
     });
 
+    const scoreVal = (r: Restaurant) => r.score ?? -1;
+
     return [...filtered].sort((a, b) => {
       switch (sort) {
         case "distance_asc": {
           const da = distanceMap?.[a.id] ?? Number.POSITIVE_INFINITY;
           const db = distanceMap?.[b.id] ?? Number.POSITIVE_INFINITY;
-          return da - db || b.score - a.score;
+          return da - db || scoreVal(b) - scoreVal(a);
         }
         case "reviews_desc":
           return (
-            (b.reviewCount ?? 0) - (a.reviewCount ?? 0) || b.score - a.score
+            (b.reviewCount ?? 0) - (a.reviewCount ?? 0) ||
+            scoreVal(b) - scoreVal(a)
           );
         case "name_asc":
           return a.name.localeCompare(b.name);
         case "price_asc":
-          return PRICE_RANK[a.price] - PRICE_RANK[b.price] || b.score - a.score;
+          return (
+            PRICE_RANK[a.price] - PRICE_RANK[b.price] ||
+            scoreVal(b) - scoreVal(a)
+          );
         case "score_desc":
         default:
-          return b.score - a.score;
+          return scoreVal(b) - scoreVal(a) || a.name.localeCompare(b.name);
       }
     });
   }, [
     restaurants,
     distanceMap,
+    kaiOnly,
     query,
     category,
     neighborhood,
@@ -278,8 +297,16 @@ export function DiscoverDirectory({
     sort,
   ]);
 
+  const visibleRestaurants = useMemo(
+    () => filteredAndSorted.slice(0, visibleCount),
+    [filteredAndSorted, visibleCount]
+  );
+
+  const hasMore = visibleCount < filteredAndSorted.length;
+
   const hasActiveFilters =
     distanceMap !== null ||
+    kaiOnly ||
     query.trim().length > 0 ||
     category !== "All" ||
     neighborhood !== "All" ||
@@ -381,12 +408,25 @@ export function DiscoverDirectory({
           className="w-full rounded-lg border border-white/10 bg-[#111111] px-5 py-4 text-white placeholder:text-[#A1A1AA] outline-none focus:border-[#FFC629]"
         />
 
-        {/* Category Pills */}
+        {/* Category Pills + Kai Reviewed Toggle */}
         <div
-          className="flex flex-wrap gap-2.5"
+          className="flex flex-wrap items-center gap-2.5"
           role="group"
           aria-label="Filter by food category"
         >
+          <button
+            type="button"
+            onClick={() => updateParam("kaiOnly", kaiOnly ? "0" : "1")}
+            aria-pressed={kaiOnly}
+            className={`rounded-full border px-4 py-2.5 text-xs font-black transition ${
+              kaiOnly
+                ? "border-[#FFC629] bg-[#FFC629] text-black"
+                : "border-[#FFC629]/50 bg-[#111111] text-[#FFC629] hover:bg-[#FFC629] hover:text-black"
+            }`}
+          >
+            ★ KAI REVIEWED ONLY
+          </button>
+
           {RESTAURANT_CATEGORIES.map((item) => (
             <button
               key={item}
@@ -528,17 +568,32 @@ export function DiscoverDirectory({
             distanceMap={distanceMap}
           />
         ) : (
-          <div className="mt-7 grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredAndSorted.map((restaurant) => (
-              <RestaurantCard
-                key={restaurant.id}
-                restaurant={restaurant}
-                isSaved={saved.includes(restaurant.id)}
-                distanceMiles={distanceMap?.[restaurant.id]}
-                onToggleSaved={toggleSaved}
-              />
-            ))}
-          </div>
+          <>
+            <div className="mt-7 grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleRestaurants.map((restaurant) => (
+                <RestaurantCard
+                  key={restaurant.id}
+                  restaurant={restaurant}
+                  isSaved={saved.includes(restaurant.id)}
+                  distanceMiles={distanceMap?.[restaurant.id]}
+                  onToggleSaved={toggleSaved}
+                />
+              ))}
+            </div>
+
+            {hasMore && (
+              <div className="mt-10 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                  className="rounded-lg bg-[#FFC629] px-8 py-4 text-xs font-black tracking-wide text-black transition hover:bg-white"
+                >
+                  LOAD MORE SPOTS ({filteredAndSorted.length - visibleCount}{" "}
+                  REMAINING)
+                </button>
+              </div>
+            )}
+          </>
         )
       ) : (
         <div className="mt-7 rounded-xl border border-white/10 bg-[#222222] p-12 text-center">

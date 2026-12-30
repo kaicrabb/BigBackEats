@@ -13,7 +13,13 @@ export type RestaurantCategory =
   | "Wings"
   | "Tacos"
   | "Pizza"
-  | "Seafood";
+  | "Seafood"
+  | "Chicken"
+  | "Soul Food"
+  | "Desserts"
+  | "Food Trucks"
+  | "Late Night"
+  | "Local Eats";
 
 export interface Restaurant {
   id: string;
@@ -21,7 +27,7 @@ export interface Restaurant {
   name: string;
   category: Exclude<RestaurantCategory, "All">;
   cuisine: string;
-  score: number;
+  score: number | null;
   kaiScore?: number | null;
   communityScore?: number | null;
   reviewCount?: number;
@@ -32,7 +38,7 @@ export interface Restaurant {
   address: string;
   description: string;
   image: string;
-  tag: EditorialTag;
+  tag: EditorialTag | null;
   kaiVerdict?: string | null;
   mustOrderDishes?: string[];
   phone?: string | null;
@@ -51,6 +57,10 @@ export const RESTAURANT_CATEGORIES: readonly RestaurantCategory[] = [
   "Tacos",
   "Pizza",
   "Seafood",
+  "Chicken",
+  "Desserts",
+  "Food Trucks",
+  "Local Eats",
 ];
 
 export const SAMPLE_RESTAURANTS: readonly Restaurant[] = [

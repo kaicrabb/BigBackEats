@@ -19,6 +19,12 @@ const KNOWN_CATEGORIES = new Set<Exclude<RestaurantCategory, "All">>([
   "Tacos",
   "Pizza",
   "Seafood",
+  "Chicken",
+  "Soul Food",
+  "Desserts",
+  "Food Trucks",
+  "Late Night",
+  "Local Eats",
 ]);
 
 const RESTAURANT_SELECT = `
@@ -108,7 +114,7 @@ function normalizeCategory(
   if (name && KNOWN_CATEGORIES.has(name as Exclude<RestaurantCategory, "All">)) {
     return name as Exclude<RestaurantCategory, "All">;
   }
-  return "Burgers";
+  return "Local Eats";
 }
 
 function mapRestaurantRow(row: RestaurantQueryRow): Restaurant {
@@ -123,6 +129,9 @@ function mapRestaurantRow(row: RestaurantQueryRow): Restaurant {
     Boolean
   );
   const coords = parsePostgisPoint(row.location);
+  const kaiScore = row.kai_score !== null ? Number(row.kai_score) : null;
+  const communityScore =
+    row.community_score !== null ? Number(row.community_score) : null;
 
   return {
     id: row.id,
@@ -130,10 +139,9 @@ function mapRestaurantRow(row: RestaurantQueryRow): Restaurant {
     name: row.name,
     category: normalizeCategory(firstCategory?.name),
     cuisine: row.cuisine ?? "Local Eats",
-    score: Number(row.kai_score ?? row.community_score ?? 0),
-    kaiScore: row.kai_score !== null ? Number(row.kai_score) : null,
-    communityScore:
-      row.community_score !== null ? Number(row.community_score) : null,
+    score: kaiScore ?? communityScore,
+    kaiScore,
+    communityScore,
     reviewCount: row.review_count ?? 0,
     price: priceTierToSymbol(row.price_tier),
     location: row.neighborhood
@@ -143,9 +151,9 @@ function mapRestaurantRow(row: RestaurantQueryRow): Restaurant {
     citySlug: city?.slug ?? "omaha",
     address: addressParts.join(", "),
     description:
-      row.description ?? "Discover one of Omaha's standout local food spots.",
+      row.description ?? "Discover one of Omaha's local food spots.",
     image: row.cover_image_url ?? DEFAULT_FALLBACK_IMAGE,
-    tag: row.editorial_tag ?? "BIGBACK PICK",
+    tag: row.editorial_tag,
     kaiVerdict: row.kai_verdict,
     mustOrderDishes: row.must_order_dishes ?? [],
     phone: row.phone,
@@ -163,11 +171,53 @@ export interface RestaurantsQueryResult {
 }
 
 /**
- * Loads published restaurants for a city (defaulting to Omaha, NE).
- * Falls back to SAMPLE_RESTAURANTS if Supabase is not configured or unavailable.
+ * Loads a curated slice of top/featured restaurants for the homepage so `/`
+ * stays fast even when a city has 1,500+ imported restaurants.
+ */
+export async function getFeaturedRestaurantsByCity(
+  citySlug = "omaha",
+  limit = 12
+): Promise<RestaurantsQueryResult> {
+  "use cache";
+  cacheLife("minutes");
+
+  const supabase = createSupabasePublicClient();
+  if (!supabase) {
+    return { restaurants: SAMPLE_RESTAURANTS.slice(0, limit), source: "fallback" };
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("restaurants")
+      .select(RESTAURANT_SELECT)
+      .eq("status", "published")
+      .eq("cities.slug", citySlug)
+      .order("kai_score", { ascending: false, nullsFirst: false })
+      .order("community_score", { ascending: false, nullsFirst: false })
+      .order("is_featured", { ascending: false })
+      .order("name", { ascending: true })
+      .limit(limit);
+
+    if (error || !data || data.length === 0) {
+      return { restaurants: SAMPLE_RESTAURANTS.slice(0, limit), source: "fallback" };
+    }
+
+    const mapped = (data as unknown as RestaurantQueryRow[]).map(
+      mapRestaurantRow
+    );
+    return { restaurants: mapped, source: "supabase" };
+  } catch {
+    return { restaurants: SAMPLE_RESTAURANTS.slice(0, limit), source: "fallback" };
+  }
+}
+
+/**
+ * Loads published restaurants for a city (defaulting to Omaha, NE),
+ * paginating past PostgREST's 1,000-row cap for full city directories.
  */
 export async function getPublishedRestaurantsByCity(
-  citySlug = "omaha"
+  citySlug = "omaha",
+  maxRows = 2500
 ): Promise<RestaurantsQueryResult> {
   "use cache";
   cacheLife("minutes");
@@ -178,31 +228,49 @@ export async function getPublishedRestaurantsByCity(
   }
 
   try {
-    const { data, error } = await supabase
-      .from("restaurants")
-      .select(RESTAURANT_SELECT)
-      .eq("status", "published")
-      .eq("cities.slug", citySlug)
-      .order("kai_score", { ascending: false, nullsFirst: false });
+    const pageSize = 1000;
+    const allRows: RestaurantQueryRow[] = [];
 
-    if (error) {
-      if (process.env.NODE_ENV !== "production") {
-        console.warn(
-          "[Supabase] Falling back to sample restaurants:",
-          error.message
-        );
+    for (let from = 0; from < maxRows; from += pageSize) {
+      const to = Math.min(from + pageSize - 1, maxRows - 1);
+      const { data, error } = await supabase
+        .from("restaurants")
+        .select(RESTAURANT_SELECT)
+        .eq("status", "published")
+        .eq("cities.slug", citySlug)
+        .order("kai_score", { ascending: false, nullsFirst: false })
+        .order("community_score", { ascending: false, nullsFirst: false })
+        .order("name", { ascending: true })
+        .range(from, to);
+
+      if (error) {
+        if (process.env.NODE_ENV !== "production") {
+          console.warn(
+            "[Supabase] Falling back to sample restaurants:",
+            error.message
+          );
+        }
+        return { restaurants: SAMPLE_RESTAURANTS, source: "fallback" };
       }
+
+      if (!data || data.length === 0) {
+        break;
+      }
+
+      allRows.push(...(data as unknown as RestaurantQueryRow[]));
+      if (data.length < pageSize) {
+        break;
+      }
+    }
+
+    if (allRows.length === 0) {
       return { restaurants: SAMPLE_RESTAURANTS, source: "fallback" };
     }
 
-    if (!data || data.length === 0) {
-      return { restaurants: SAMPLE_RESTAURANTS, source: "fallback" };
-    }
-
-    const mapped = (data as unknown as RestaurantQueryRow[]).map(
-      mapRestaurantRow
-    );
-    return { restaurants: mapped, source: "supabase" };
+    return {
+      restaurants: allRows.map(mapRestaurantRow),
+      source: "supabase",
+    };
   } catch {
     return { restaurants: SAMPLE_RESTAURANTS, source: "fallback" };
   }
@@ -248,9 +316,12 @@ export async function getRestaurantBySlug(
 }
 
 /**
- * Returns published slugs for static generation of restaurant profile routes.
+ * Returns top published slugs for static generation (capped at 50 so builds
+ * stay fast even with 2,000+ spots; remaining slugs render dynamically & cache).
  */
-export async function getAllPublishedRestaurantSlugs(): Promise<string[]> {
+export async function getAllPublishedRestaurantSlugs(
+  limit = 50
+): Promise<string[]> {
   "use cache";
   cacheLife("hours");
 
@@ -263,7 +334,10 @@ export async function getAllPublishedRestaurantSlugs(): Promise<string[]> {
     const { data, error } = await supabase
       .from("restaurants")
       .select("slug")
-      .eq("status", "published");
+      .eq("status", "published")
+      .order("kai_score", { ascending: false, nullsFirst: false })
+      .order("review_count", { ascending: false })
+      .limit(limit);
 
     if (error || !data || data.length === 0) {
       return SAMPLE_RESTAURANTS.map((item) => item.slug);
